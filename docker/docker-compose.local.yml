@@ -1,0 +1,60 @@
+version: "3.9"
+
+services:
+  # ── Base de datos ──────────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    container_name: ilarri_db_local
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: soporte
+      POSTGRES_PASSWORD: 1234
+      POSTGRES_DB: ilarri
+    ports:
+      - "5432:5432"           # expuesto en local para conectar con pgAdmin
+    volumes:
+      - pg_data_local:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro  # carga el SQL inicial
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U soporte -d ilarri"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ── Backend ────────────────────────────────────────────────────
+  backend:
+    build:
+      context: ../BACKEND
+      dockerfile: Dockerfile
+    container_name: ilarri_backend_local
+    restart: unless-stopped
+    env_file:
+      - .env.local
+    ports:
+      - "8000:8000"           # accesible directamente en local
+    volumes:
+      - ../BACKEND:/app       # hot-reload: cambios en código se reflejan al instante
+    depends_on:
+      db:
+        condition: service_healthy
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+  # ── Frontend ───────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ../FRONTEND
+      dockerfile: Dockerfile.local
+    container_name: ilarri_frontend_local
+    restart: unless-stopped
+    env_file:
+      - .env.local
+    ports:
+      - "3000:3000"
+    volumes:
+      - ../FRONTEND/src:/app/src        # hot-reload
+      - ../FRONTEND/public:/app/public
+    depends_on:
+      - backend
+
+volumes:
+  pg_data_local:
